@@ -1,0 +1,84 @@
+name: Build Island CA test APK
+
+on:
+  push:
+    branches:
+      - build/work-profile-ca-apk
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: island-ca-test-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Island
+        uses: actions/checkout@v4
+        with:
+          path: island
+          persist-credentials: false
+
+      - name: Checkout Deagle (pinned revision)
+        uses: actions/checkout@v4
+        with:
+          repository: oasisfeng/deagle
+          ref: 84bef0f8fbfbf5e2a1f3c462e828ffd88bac4770
+          path: deagle
+          persist-credentials: false
+
+      - name: Install legacy Android SDK components
+        shell: bash
+        run: |
+          sdkmanager --install "platforms;android-27" "platforms;android-30" "build-tools;29.0.2"
+          sdkmanager --list_installed
+
+      - name: Set up Java 11 for Gradle 6.5
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '11'
+
+      - name: Build complete debug APK
+        working-directory: island
+        shell: bash
+        run: |
+          set -o pipefail
+          # JCenter is discontinued; resolve published dependencies from Maven Central.
+          sed -i 's/jcenter()/mavenCentral()/g' build.gradle
+          java -version
+          bash gradlew --no-daemon --console=plain --stacktrace :assembly:assembleCompleteDebug 2>&1 | tee build-apk.log
+
+      - name: Verify APK and print SHA-256
+        working-directory: island
+        shell: bash
+        run: |
+          apk="assembly/build/outputs/apk/complete/debug/assembly-complete-debug.apk"
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/29.0.2/apksigner" verify --verbose --print-certs "$apk"
+          sha256sum "$apk" > "$apk.sha256"
+          cat "$apk.sha256"
+
+      - name: Upload signed debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: island-work-profile-ca-debug
+          path: |
+            island/assembly/build/outputs/apk/complete/debug/assembly-complete-debug.apk
+            island/assembly/build/outputs/apk/complete/debug/assembly-complete-debug.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: island-build-log
+          path: island/build-apk.log
+          if-no-files-found: ignore
+          retention-days: 14
