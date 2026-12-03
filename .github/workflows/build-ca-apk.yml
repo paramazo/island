@@ -32,6 +32,14 @@ jobs:
           path: deagle
           persist-credentials: false
 
+      - name: Checkout Condom 2.5.0 (official source)
+        uses: actions/checkout@v4
+        with:
+          repository: oasisfeng/condom
+          ref: afdf0ae925ff39b1741e87706dfad58335f88472
+          path: condom
+          persist-credentials: false
+
       - name: Set up Android SDK command-line tools
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
@@ -41,7 +49,7 @@ jobs:
       - name: Install legacy Android SDK components
         shell: bash
         run: |
-          sdkmanager --install "platforms;android-27" "platforms;android-30" "build-tools;29.0.2"
+          sdkmanager --install "platforms;android-27" "platforms;android-29" "platforms;android-30" "build-tools;29.0.2"
           sdkmanager --list_installed
 
       - name: Set up Java 11 for Gradle 6.5
@@ -57,6 +65,11 @@ jobs:
           set -o pipefail
           # JCenter is discontinued; resolve published dependencies from Maven Central.
           sed -i 's/jcenter()/mavenCentral()/g' build.gradle
+          # The original 2.5.0 AAR is no longer available from Maven Central.
+          # Include the exact official source revision as a sibling Android library.
+          printf "\\ninclude ':condom'; project(':condom').projectDir = new File(settingsDir, '../condom/library')\\n" >> settings.gradle
+          sed -i "s|implementation 'com.oasisfeng.condom:library:2.5.0'|implementation project(':condom')|" shared/build.gradle
+          sed -i 's/buildToolsVersion "28.0.3"/buildToolsVersion "29.0.2"/' ../condom/library/build.gradle
           java -version
           bash gradlew --no-daemon --console=plain --stacktrace :assembly:assembleCompleteDebug 2>&1 | tee build-apk.log
 
