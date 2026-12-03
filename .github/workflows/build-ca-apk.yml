@@ -32,6 +32,9 @@ jobs:
           path: deagle
           persist-credentials: false
 
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@v3
+
       - name: Install legacy Android SDK components
         shell: bash
         run: |
