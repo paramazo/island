@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: oasisfeng/deagle
-          ref: 84bef0f8fbfbf5e2a1f3c462e828ffd88bac4770
+          ref: 641e0334c9a140a55024d4088957bcd222c3a8e6 # dev revision from 2021-08-27, before Island's base commit
           path: deagle
           persist-credentials: false
 
@@ -102,6 +102,9 @@ jobs:
               }
           }
           GRADLE
+          # Deagle's optional UI libraries are referenced by its own source code.
+          # Make them available to javac without changing the source or dependency versions.
+          sed -i 's/^    runtimeOnly /    implementation /' ../deagle/library/build.gradle
           java -version
           bash gradlew --no-daemon --console=plain --stacktrace :assembly:assembleCompleteDebug 2>&1 | tee build-apk.log
 
