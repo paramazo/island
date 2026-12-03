@@ -40,6 +40,14 @@ jobs:
           path: condom
           persist-credentials: false
 
+      - name: Checkout libsuperuser (2015-10-07 upstream source)
+        uses: actions/checkout@v4
+        with:
+          repository: Chainfire/libsuperuser
+          ref: 37a85b61ef4ceef8cc4d8bb2c701c5bb6cdba3af
+          path: libsuperuser
+          persist-credentials: false
+
       - name: Set up Android SDK command-line tools
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
         with:
@@ -70,6 +78,30 @@ jobs:
           printf "\\ninclude ':condom'; project(':condom').projectDir = new File(settingsDir, '../condom/library')\\n" >> settings.gradle
           sed -i "s|implementation 'com.oasisfeng.condom:library:2.5.0'|implementation project(':condom')|" shared/build.gradle
           sed -i 's/buildToolsVersion "28.0.3"/buildToolsVersion "29.0.2"/' ../condom/library/build.gradle
+          # libsuperuser's 2015 Bintray artifact is also unavailable.
+          # Rebuild the last upstream revision on its publication date, without obsolete publishing plugins.
+          printf "\\ninclude ':libsuperuser'; project(':libsuperuser').projectDir = new File(settingsDir, '../libsuperuser/libsuperuser')\\n" >> settings.gradle
+          sed -i "s|implementation 'eu.chainfire:libsuperuser:1.0.0.201510071325'|implementation project(':libsuperuser')|" mobile/build.gradle
+          cat > ../libsuperuser/libsuperuser/build.gradle <<'GRADLE'
+          apply plugin: 'com.android.library'
+          android {
+              compileSdkVersion 30
+              defaultConfig {
+                  minSdkVersion 4
+                  targetSdkVersion 21
+              }
+              sourceSets {
+                  main {
+                      manifest.srcFile 'AndroidManifest.xml'
+                      java.srcDirs = ['src']
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_1_8
+                  targetCompatibility JavaVersion.VERSION_1_8
+              }
+          }
+          GRADLE
           java -version
           bash gradlew --no-daemon --console=plain --stacktrace :assembly:assembleCompleteDebug 2>&1 | tee build-apk.log
 
