@@ -66,6 +66,19 @@ jobs:
           distribution: temurin
           java-version: '11'
 
+      - name: Run CA certificate host tests
+        working-directory: island
+        shell: bash
+        run: |
+          set -euo pipefail
+          testdir="$(mktemp -d)"
+          curl --fail --silent --show-error --location --retry 3 https://repo.maven.apache.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar -o "$testdir/junit.jar"
+          curl --fail --silent --show-error --location --retry 3 https://repo.maven.apache.org/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar -o "$testdir/hamcrest.jar"
+          src=mobile/src/main/java/com/oasisfeng/island/settings
+          tests=mobile/src/androidTest/java/com/oasisfeng/island/settings
+          javac --release 8 -cp "$testdir/junit.jar:$testdir/hamcrest.jar" -d "$testdir/classes" "$src/WorkProfileCaCertificate.java" "$src/InstalledCaCertificate.java" "$tests/WorkProfileCaCertificateTest.java"
+          java -cp "$testdir/classes:$testdir/junit.jar:$testdir/hamcrest.jar" org.junit.runner.JUnitCore com.oasisfeng.island.settings.WorkProfileCaCertificateTest
+
       - name: Build complete debug APK
         working-directory: island
         shell: bash
