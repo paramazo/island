@@ -74,9 +74,8 @@ jobs:
           # JCenter is discontinued; resolve published dependencies from Maven Central.
           sed -i 's/jcenter()/mavenCentral()/g' build.gradle
           # The original 2.5.0 AAR is no longer available from Maven Central.
-          # Include the exact official source revision as a sibling Android library.
+          # Build the official source in isolation, then consume a sanitized AAR.
           printf "\\ninclude ':condom'; project(':condom').projectDir = new File(settingsDir, '../condom/library')\\n" >> settings.gradle
-          sed -i "s|implementation 'com.oasisfeng.condom:library:2.5.0'|implementation project(':condom')|" shared/build.gradle
           sed -i 's/buildToolsVersion "28.0.3"/buildToolsVersion "29.0.2"/' ../condom/library/build.gradle
           # libsuperuser's 2015 Bintray artifact is also unavailable.
           # Rebuild the last upstream revision on its publication date, without obsolete publishing plugins.
@@ -106,7 +105,70 @@ jobs:
           # Make them available to javac without changing the source or dependency versions.
           sed -i 's/^    runtimeOnly /    implementation /' ../deagle/library/build.gradle
           java -version
-          bash gradlew --no-daemon --console=plain --stacktrace :assembly:assembleCompleteDebug 2>&1 | tee build-apk.log
+          bash gradlew --no-daemon --console=plain --stacktrace :condom:assembleRelease 2>&1 | tee build-apk.log
+          # The upstream source uses incomplete android.* framework stubs to compile.
+          # Strip these from the AAR's nested jars before exposing it to Island.
+          python3 - <<'PY'
+          from pathlib import Path
+          from io import BytesIO
+          from zipfile import ZipFile, ZIP_DEFLATED
+
+          candidates = list(Path('../condom/library/build/outputs/aar').glob('*-release.aar'))
+          if len(candidates) != 1:
+              raise SystemExit(f'Expected exactly one Condom release AAR, got {candidates}')
+          repo = Path('ci-maven/com/oasisfeng/condom/library/2.5.0')
+          repo.mkdir(parents=True, exist_ok=True)
+          target = repo / 'library-2.5.0.aar'
+          removed = []
+          with ZipFile(candidates[0]) as src, ZipFile(target, 'w', ZIP_DEFLATED) as dst:
+              for item in src.infolist():
+                  data = src.read(item.filename)
+                  if item.filename.endswith('.jar'):
+                      buf = BytesIO()
+                      with ZipFile(BytesIO(data)) as jar, ZipFile(buf, 'w', ZIP_DEFLATED) as clean:
+                          for entry in jar.infolist():
+                              if entry.filename.startswith('android/') and (entry.filename.endswith('.class') or entry.is_dir()):
+                                  removed.append(entry.filename)
+                              else:
+                                  clean.writestr(entry, jar.read(entry.filename))
+                      data = buf.getvalue()
+                  dst.writestr(item, data)
+          with ZipFile(target) as aar:
+              assert 'classes.jar' in aar.namelist()
+              for name in aar.namelist():
+                  if name.endswith('.jar'):
+                      with ZipFile(BytesIO(aar.read(name))) as jar:
+                          assert not any(n.startswith('android/') and n.endswith('.class') for n in jar.namelist()), name
+                          if name == 'classes.jar':
+                              assert 'com/oasisfeng/condom/CondomContext.class' in jar.namelist()
+          print('Removed compile-only framework stubs:', removed)
+          (repo / 'library-2.5.0.pom').write_text("""<project xmlns="http://maven.apache.org/POM/4.0.0">
+            <modelVersion>4.0.0</modelVersion>
+            <groupId>com.oasisfeng.condom</groupId>
+            <artifactId>library</artifactId>
+            <version>2.5.0</version>
+            <packaging>aar</packaging>
+            <dependencies>
+              <dependency><groupId>com.google.code.findbugs</groupId><artifactId>jsr305</artifactId><version>3.0.2</version><scope>runtime</scope></dependency>
+              <dependency><groupId>androidx.annotation</groupId><artifactId>annotation</artifactId><version>1.1.0</version><scope>runtime</scope></dependency>
+            </dependencies>
+          </project>
+          """, encoding='utf-8')
+          PY
+          # No direct dependency on the source project: compile against the cleaned AAR only.
+          sed -i "/^include ':condom';/d" settings.gradle
+          cat >> build.gradle <<'GRADLE'
+
+          allprojects {
+              repositories {
+                  maven {
+                      url rootProject.uri('ci-maven')
+                      content { includeModule('com.oasisfeng.condom', 'library') }
+                  }
+              }
+          }
+          GRADLE
+          bash gradlew --no-daemon --console=plain --stacktrace :assembly:assembleCompleteDebug 2>&1 | tee -a build-apk.log
 
       - name: Verify APK and print SHA-256
         working-directory: island
